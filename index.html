@@ -485,8 +485,14 @@ function lineSnapWorld(wx,wy){
   const r=inkSnap(d.data,x1-x0,y1-y0,px0-x0,py0-y0,rS);if(!r)return null;
   return[ox+(x0+r[0]+0.5)/scl,oy+(y0+r[1]+0.5)/scl];
 }
+function keyPts(){const K=[];try{
+  if(A.ctrP){const i=ctrInfo();if(i){K.push([i.c.x,i.c.y]);(A.ctrRefs||[]).forEach(q=>K.push(q))}}
+  if(A.offP&&S.pieces.includes(A.offP)){const o=offsetsOf(A.offP,A.offIdx);if(o){o.parts.forEach(c=>{K.push(c.a,c.b)});const w=offPlaces(o);if(w){if(w.corner)K.push(w.corner.C);if(w.ref)K.push(w.ref.R)}}}
+  (Ln.lines||[]).forEach(l=>{if(l.pts&&l.pts.length){const a=l.pts[0],b=l.pts[l.pts.length-1];K.push([a.x,a.y],[b.x,b.y])}});(Ln.probes||[]).forEach(p=>K.push([p.x,p.y]));
+  (C.man||[]).forEach(c=>K.push([c.x,c.y]));(N.items||[]).forEach(it=>(it.pts||[]).forEach(p=>K.push([p.x,p.y])));(SL.items||[]).forEach(it=>(it.pts||[]).forEach(p=>K.push([p.x,p.y])))}catch(e){}return K}
 function snapPt(x,y){
   if(!S.snap)return[x,y];
+  {const r=14/S.view.s;let b=null,bd=r;keyPts().forEach(q=>{const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;b=q}});if(b)return[b[0],b[1]]}
   if(!S.polys.length&&!S.dims.length)return(S.snapLines&&lineSnapWorld(x,y))||[x,y];
   const rad=14/S.view.s,near=8/S.view.s;let V=null,dv=rad,E=null,de=rad;
   const tryV=q=>{const d=Math.hypot(q[0]-x,q[1]-y);if(d<dv){dv=d;V=[q[0],q[1]]}};
@@ -503,6 +509,7 @@ function wantSnap(){
   if(!S.snap)return false;if(CAL.on)return true;const m=T[tool].mode;
   if(tool==='lines')return m==='draw'||m==='coord';if(tool==='slope')return m==='draw';if(tool==='angles')return m==='a3'||m==='a4';
   if(tool==='areas')return m==='poly';if(tool==='circles')return m==='center'||m==='lm';return false}
+const TABCOL={areas:'#00897B',lines:'#1E5BD8',circles:'#C2185B',angles:'#E65100',slope:'#6A1B9A',mats:'#455A64'};   // each tab's marks in its own colour when you are on another tab
 function draw(){
   const v=S.view;
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
@@ -520,13 +527,27 @@ function draw(){
     });
   }
   scheduleSave();
-  const T_=T[tool];if(T_&&T_.draw)T_.draw(ctx,L);
+  const T_=T[tool];
+  if(S.allMarks!==false)Object.keys(T).forEach(t=>{if(t===tool||!T[t].draw)return;const col=TABCOL[t]||'#333333',Lo=[];
+    try{if(!S.offCv)S.offCv=document.createElement('canvas');const oc=S.offCv;if(oc.width!==cv.width||oc.height!==cv.height){oc.width=cv.width;oc.height=cv.height}
+      const o=oc.getContext('2d');o.setTransform(1,0,0,1,0,0);o.clearRect(0,0,oc.width,oc.height);o.setTransform(S.dpr*v.s,0,0,S.dpr*v.s,S.dpr*v.x,S.dpr*v.y);o.direction='ltr';
+      T[t].draw(o,Lo,true);o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='source-in';o.fillStyle=col;o.fillRect(0,0,oc.width,oc.height);o.globalCompositeOperation='source-over';
+      ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(oc,0,0);ctx.restore()}catch(e){}
+    Lo.forEach(l=>{if(l[3]==='#000000'||l[3]==null)return;L.push([l[0],l[1],l[2],col,l[4],1])})});
+  if(T_&&T_.draw)T_.draw(ctx,L);
   if(CAL.on){CAL.pts.forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],6/v.s,0,7);ctx.fillStyle='#14B860';ctx.fill()});
     if(CAL.pts.length===2){ctx.lineWidth=2/v.s;ctx.strokeStyle='#14B860';ctx.beginPath();ctx.moveTo(...CAL.pts[0]);ctx.lineTo(...CAL.pts[1]);ctx.stroke()}}
   ctx.setTransform(S.dpr,0,0,S.dpr,0,0);ctx.textAlign='center';ctx.textBaseline='middle';const fz=S.field?15:12,ph=S.field?26:20;ctx.font='bold '+fz+'px sans-serif';
-  L.forEach(([x,y,t0,c,oy])=>{const t=cmText(t0),sx=v.x+x*v.s,sy=v.y+y*v.s;
-    if(c){const w=ctx.measureText(t).width+10,yy=sy+(oy||0);ctx.fillStyle=c+'EE';ctx.fillRect(sx-w/2,yy-ph/2,w,ph);ctx.fillStyle='#fff';ctx.fillText(t,sx,yy+1)}
-    else{ctx.fillStyle='#1B2233E6';ctx.fillRect(sx+7,sy-24,18,18);ctx.fillStyle='#fff';ctx.fillText(t,sx+16,sy-14)}});
+  const placed=[],hit=(r)=>placed.some(q=>r[0]<q[2]&&r[2]>q[0]&&r[1]<q[3]&&r[3]>q[1]);
+  const order=L.map((l,i)=>i).sort((a,b)=>(L[a][5]?1:0)-(L[b][5]?1:0));      // this tab's labels first, then the other tabs'
+  order.forEach(i=>{const[x,y,t0,c,oy]=L[i],t=cmText(t0),sx=v.x+x*v.s,sy=v.y+y*v.s;
+    if(c){const w=ctx.measureText(t).width+10,y0=sy+(oy||0);let bx=sx,by=y0,ok=false;
+      const tries=[[0,0]];for(let k=1;k<=6;k++){tries.push([0,-k*(ph+2)],[0,k*(ph+2)])}for(let k=1;k<=3;k++){tries.push([k*(w*0.6),0],[-k*(w*0.6),0],[k*(w*0.6),-(ph+2)],[-k*(w*0.6),ph+2])}
+      for(const[dx,dy]of tries){const r=[sx+dx-w/2,y0+dy-ph/2,sx+dx+w/2,y0+dy+ph/2];if(!hit(r)){bx=sx+dx;by=y0+dy;ok=true;break}}
+      placed.push([bx-w/2,by-ph/2,bx+w/2,by+ph/2]);
+      if(ok&&(Math.abs(bx-sx)>2||Math.abs(by-y0)>2)){ctx.strokeStyle=c;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(sx,y0);ctx.lineTo(bx,by);ctx.stroke()}
+      ctx.fillStyle=c+'EE';ctx.fillRect(bx-w/2,by-ph/2,w,ph);ctx.fillStyle='#fff';ctx.fillText(t,bx,by+1)}
+    else{placed.push([sx+7,sy-24,sx+25,sy-6]);ctx.fillStyle='#1B2233E6';ctx.fillRect(sx+7,sy-24,18,18);ctx.fillStyle='#fff';ctx.fillText(t,sx+16,sy-14)}});
 }
 function hitPts(arr,cx,cy,rad=26){let best=null,bd=rad;arr.forEach(p=>{const[sx,sy]=toScr(p.x,p.y);const d=Math.hypot(sx-cx,sy-cy);if(d<bd){bd=d;best=p}});return best}
 function later(){if(raf)return;raf=1;(window.requestAnimationFrame||setTimeout)(()=>{raf=0;renderPanel();draw()})}
@@ -656,6 +677,7 @@ function renderFileBar(){
   h+='<button class="chip" data-a="report">📄 تقرير</button>';
   h+='<button class="chip" id="precChip" data-a="precInfo"></button>';
   if(S.isPdf)h+='<button class="chip" data-a="snap">'+(S.snap?'التقاط ✓':'التقاط ✗')+'</button>';
+  h+='<button class="chip" data-a="allMarks">'+(S.allMarks===false?'العلامات: هالتبويب بس':'العلامات: الكل ✓')+'</button>';
   const k=S.pxFt;h+='<button class="chip'+(k?'':' warn')+'" data-a="menu">'+(k?'المقياس ✓':'حدد المقياس')+(S.spread&&S.spread>0.05?' ⚠ مقاييس متعددة':'')+'</button>';
   fb.innerHTML=h;updPrec();
 }
@@ -851,9 +873,10 @@ function circleOf(p){if(!p)return null;let pts=p.pts;const si=sidesInfo(p);
   const f=fitGroups([pts.map(q=>({x:q[0],y:q[1]}))],true);return f?{x:f.a,y:f.b,r:f.r[0]}:null}
 const pxToM=(px,x,y)=>{const k=scaleAt(x,y);return k?px/k*0.3048:null};
 const mTxt=m=>m==null?'—':m.toFixed(2)+' م ('+ftIn(m/0.3048)+')';
-function ctrInfo(){if(A.ctrP&&!(S.pieces||[]).includes(A.ctrP)){A.ctrP=null;A.ctrRefs=[]}if(!A.ctrRefs)A.ctrRefs=[];const p=A.ctrP;if(!p)return null;const c=circleOf(p);if(!c)return null;const out={c,rM:pxToM(c.r,c.x,c.y),refs:A.ctrRefs.map(q=>({q,d:pxToM(Math.hypot(c.x-q[0],c.y-q[1]),(c.x+q[0])/2,(c.y+q[1])/2)}))};
+function ctrInfo(){if(A.ctrP&&!(S.pieces||[]).includes(A.ctrP)){A.ctrP=null;A.ctrRefs=[]}if(!A.ctrRefs)A.ctrRefs=[];const p=A.ctrP;if(!p)return null;const c=circleOf(p);if(!c)return null;const kp=p.sf>0?Math.sqrt(p.ap/p.sf):null,pxToM=(px)=>kp?px/kp*0.3048:null;   // the same scale as the piece itself
+  const out={c,rM:pxToM(c.r),refs:A.ctrRefs.map(q=>({q,d:pxToM(Math.hypot(c.x-q[0],c.y-q[1]))}))};
   if(A.ctrRefs.length===2){const[a,b]=A.ctrRefs,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L>0){const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],t=(c.x-a[0])*u[0]+(c.y-a[1])*u[1],h=Math.abs((c.x-a[0])*u[1]-(c.y-a[1])*u[0]);
-    out.along=pxToM(Math.abs(t),a[0],a[1]);out.back=t<0;out.off=pxToM(h,c.x,c.y);out.ab=pxToM(L,(a[0]+b[0])/2,(a[1]+b[1])/2)}}
+    out.along=pxToM(Math.abs(t));out.back=t<0;out.off=pxToM(h);out.ab=pxToM(L)}}
   return out}
 function ctrCard(){const i=ctrInfo();
   if(!A.ctrP)return '<div class="card"><b>📍 مركز الدائرة على الأرض</b><p class="mut">1) اضغط على الدائرة.<br>2) اضغط على نقطتين ثابتتين بتلاقيهم بالأرض (زاوية بناية، عامود سياج، زاوية رصيف).<br>البرنامج بيعطيك بُعد المركز عن كل نقطة: بتمسك شريطين من النقطتين، ووين ما بيلتقوا هو المركز.</p></div>';
@@ -993,7 +1016,7 @@ T.areas={
     if(S.pieces.length){
       if(S.showOutl){c.lineWidth=1.2/v.s;c.strokeStyle='#E0642AAA';S.pieces.forEach(p=>{if(p.sign)return;c.beginPath();p.pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath();c.stroke()})}
       S.pieces.forEach(p=>{if(!p.sign)return;c.beginPath();p.pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath();c.fillStyle=p.sign===1?'#14B86055':'#E5393555';c.fill();c.lineWidth=2.5/v.s;c.strokeStyle=p.sign===1?'#0A7A3C':'#B3261E';c.stroke()});
-      if(this.mode==='offs'&&A.offP&&S.pieces.includes(A.offP)){const o=offsetsOf(A.offP,A.offIdx);if(o){
+      if(A.offP&&S.pieces.includes(A.offP)){const o=offsetsOf(A.offP,A.offIdx);if(o){
           c.lineWidth=5/v.s;c.strokeStyle='#B04BE0AA';c.beginPath();o.sd.idx.forEach((i,j)=>{const q=sidesInfo(A.offP).V[i];j?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1])});c.stroke();
           drawOffPlaces(c,L,o,v);
           o.parts.forEach((ch,pi)=>{c.setLineDash([8/v.s,5/v.s]);c.lineWidth=2.5/v.s;c.strokeStyle='#1F2A44';c.beginPath();c.moveTo(ch.a[0],ch.a[1]);c.lineTo(ch.b[0],ch.b[1]);c.stroke();c.setLineDash([]);
@@ -1002,7 +1025,7 @@ T.areas={
             ch.rows.forEach(r=>{const x0=ch.a[0]+ch.u[0]*r.px,y0=ch.a[1]+ch.u[1]*r.px,x1=x0+ch.n[0]*r.po,y1=y0+ch.n[1]*r.po;c.lineWidth=1.8/v.s;c.strokeStyle='#B04BE0';c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke();
               if(showAll&&r.po>0)L.push([(x0+x1)/2,(y0+y1)/2,Math.round(r.o*100)+' سم','#B04BE0',0])});
             if(!showAll){const mr=ch.rows.reduce((m,r)=>r.o>m.o?r:m,ch.rows[0]);L.push([ch.a[0]+ch.u[0]*mr.px+ch.n[0]*mr.po/2,ch.a[1]+ch.u[1]*mr.px+ch.n[1]*mr.po/2,'أكبر '+Math.round(ch.max*100)+' سم','#B04BE0',0])}});}}
-      if(this.mode==='ctr'&&A.ctrP){const i=ctrInfo();if(i){const C=i.c;
+      if(A.ctrP){const i=ctrInfo();if(i){const C=i.c;
           c.setLineDash([10/v.s,6/v.s]);c.lineWidth=3/v.s;c.strokeStyle='#B04BE0';c.beginPath();c.arc(C.x,C.y,C.r,0,Math.PI*2);c.stroke();c.setLineDash([]);
           c.lineWidth=3/v.s;c.strokeStyle='#B4330A';c.beginPath();c.moveTo(C.x-14/v.s,C.y);c.lineTo(C.x+14/v.s,C.y);c.moveTo(C.x,C.y-14/v.s);c.lineTo(C.x,C.y+14/v.s);c.stroke();
           L.push([C.x,C.y,'المركز · نق '+(i.rM!=null?i.rM.toFixed(2)+' م':''),'#B4330A',-22]);
@@ -1460,7 +1483,7 @@ T.slope={
 
 // ================= TOOL: MATERIALS + LOG =================
 const M={temp:'',bt:'ali',aliBags:4,aliKg:19.09,topGalBag:1.25,drumGal:55,hose:3,tu:'in',area:'',thk:0.5,bag:20,waste:10,den:0.706,bind:22,bden:1.1};
-try{Object.assign(M,JSON.parse(localStorage.getItem('tkBind')||'{}'));{const c=JSON.parse(localStorage.getItem('tkCalc')||'{}');['bag','waste','thk'].forEach(k=>{if(c[k]>0||(k==='waste'&&c[k]===0))M[k]=c[k]})}M.tu=localStorage.getItem('tkTU')||'in';M.hose=parseFloat(localStorage.getItem('tkHose'))||3;M.offStep=parseFloat(localStorage.getItem('tkOffStep'))||0.5;M.hoseOv=0;S.log=JSON.parse(localStorage.getItem('tkLog')||'[]')}catch(e){S.log=[]}
+try{Object.assign(M,JSON.parse(localStorage.getItem('tkBind')||'{}'));{const c=JSON.parse(localStorage.getItem('tkCalc')||'{}');['bag','waste','thk'].forEach(k=>{if(c[k]>0||(k==='waste'&&c[k]===0))M[k]=c[k]})}M.tu=localStorage.getItem('tkTU')||'in';M.hose=parseFloat(localStorage.getItem('tkHose'))||3;S.allMarks=localStorage.getItem('tkAllMarks')!=='0';M.offStep=parseFloat(localStorage.getItem('tkOffStep'))||0.5;M.hoseOv=0;S.log=JSON.parse(localStorage.getItem('tkLog')||'[]')}catch(e){S.log=[]}
 M.refs=[];try{M.refs=JSON.parse(localStorage.getItem('tkRefs')||'[]')}catch(e){M.refs=[]}
 try{if(!localStorage.getItem('tkRefSeed1')){M.refs.push({name:'شغل 18/11/2026',sf:698.54,thk:0.25,bags:32,bag:20,t:Date.now()});localStorage.setItem('tkRefSeed1','1');localStorage.setItem('tkRefs',JSON.stringify(M.refs))}}catch(e){}
 try{if(!localStorage.getItem('tkRefSeed2')){M.refs.push({name:'الأسود OLOMC 19/11/2026',unit:'tote',sf:4200.38,thk:0.5,bags:3,bag:0,temp:14,t:Date.now()});localStorage.setItem('tkRefSeed2','1');localStorage.setItem('tkRefs',JSON.stringify(M.refs))}}catch(e){}
@@ -1573,7 +1596,7 @@ function noFileCard(){const idx=projSorted();
   '<div class="card"><button class="btn alt" data-a="guide">📘 دليل الاستخدام</button></div>'}
 
 // ================= projects: autosave, undo/redo, saved files =================
-const APP_VER='4.7';
+const APP_VER='4.8';
 const P={id:null,last:null,hist:[],fut:[],t:0,restoring:false};
 const fmtDate=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString()+' '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
 function projIndex(){try{return JSON.parse(localStorage.getItem('tkProj')||'[]')}catch(e){return[]}}
@@ -1634,7 +1657,7 @@ const GUIDE='<div class="card"><b>1. افتح الملف</b><p class="mut">«ف�
   '<div class="card"><b>3. الأطوال</b><p class="mut">تبويب «خطوط» ← «رسم خط». كبّر لحد ما «دقة البكسل» تصير 1 cm أو أقل، واضغط مطوّلاً لتظهر العدسة. إذا في بُعد مكتوب جنب الخط بتشوف الفرق ✓ أو ⚠.</p></div>'+
   '<div class="card"><b>4. المواد والتقرير</b><p class="mut">تبويب «مواد»: الأكياس لكل لون. وزر «📄 تقرير» بيعطيك صورة ونص تبعتهم على واتساب.</p></div>'+
   '<div class="card"><b>شغلك محفوظ</b><p class="mut">كل شي بينحفظ لحاله. ↶ ↷ فوق للتراجع والإعادة، و«مشاريعي» لترجع لأي شغل قديم. الأدوات الإضافية (دوائر، زوايا، ميلان) تحت «المزيد».</p></div>';
-const NEWS='<div class="card"><b>الإصدار '+APP_VER+'</b><p class="mut">• «〰️ إزاحات»: وين A وB بالأرض، من الركن تلقائياً، أو من نقطة مرجع بتختارها (امشي كذا باتجاه الضلع ولفّ 90° وامشي كذا).<br>• «〰️ إزاحات» بتبويب «مساحات»: بتضغط على أي منحني، فبيعطيك خيط بين طرفيه وجدول: كل 50 سم كم سم بتقيس عامودي لتعلّم المنحني بالأرض.<br>• «📍 مركز» بتبويب «مساحات»: بتضغط على الدائرة وعلى نقطتين ثابتتين (زاوية، عامود)، فبيعطيك بُعد المركز عن كل نقطة، وطريقة الخط والزاوية القائمة.<br>• النباريش: صار مكتوب كم بيبقى من النربيش الأخير ليتركّب فوق الأول (مش ينمد)، ونصف القطر لتعلّم الدائرة من المركز.<br>• النباريش: بس للدائرة اللي اخترتها، بدون أي إشي عن الدواير التانية.<br>• النباريش: الرقم للدائرة اللي اخترتها بس. وإذا جواتها دائرة تانية، بتطلع ملاحظة صغيرة بنباريشها لحالها.<br>• «نباريش» و«أضلاع»: كل ضغطة بتعرض القطعة اللي ضغطت عليها بس، والقديمة بتختفي لحالها.<br>• النباريش للدائرة المقطوعة (بسياج أو حافة): القوس لحاله والخط المستقيم لحاله، كل واحد بعدد نباريشه، ومع المجموع.<br>• النباريش: شلت خانة التداخل (النباريش ورا بعض بدون تراكب). المحيط مأخوذ من نص خط الدائرة، يعني نصف القطر المكتوب بالمخطط بالضبط.<br>• النباريش: الحلقة صارت تعطيك الدائرة البرّانية والجوّانية والمجموع، وفي خانة «تداخل عند كل وصلة» إذا بتركبوا أطراف النباريش فوق بعض.<br>• «اختيار قطع»: كل قطعة بتنحسب لحالها. بتضغط على الحلقة الزرقا فبتاخد الأزرق بس، بدون الأحمر اللي جواتها، وما عاد في داعي تطرح بإيدك.<br>• شلت المرجع الغلط (500 sf · 40 كيس)، فصار الحساب من شغلة St Mark بس: 587.06 sf على ½" = 27 كيس.<br>• البرنامج بيسألك قبل ما يضيف أي مرجع، وبينبّهك إذا المرجع بعيد عن الباقي.<br>• الحساب صار بالأكياس بس. شلت الـ totes والرزن، وضل مرجع واحد: الأخضر St Mark ‏698.54 sf · ½" · 32 كيس.<br>• مراجع الـ Totes مع براميل الرزن: OLOMC (3 totes + 4 براميل · 4,200 sf) وSt. Mark (1 توتة + 1.5 برميل · 3,025 sf)، والحساب صار يطلّع براميل الرزن مع الـ totes.<br>• صلّحت مرجع 18/11 على ½" (الكثافة صارت 0.706 كغ/لتر)، والسماكة الافتراضية صارت ½".<br>• تبويب «مواد» صار مرتب: الطلبية، الحساب، المراجع، الإعدادات (مطوية)، السجل.<br>• الـ Totes: مرجع بالتوتات (الأسود OLOMC: 4,200 sf · ½" · 3 totes · 14°C)، والحساب صار يطلّع العدد بالتوتات كمان. وصار فيك تعدّل سماكة أي مرجع من الجدول.<br>• حرارة الجو (اختياري) بحساب الأكياس، وحرارة لكل مرجع. البرنامج بيتعلّم من مراجعك كيف بيتغير الاستهلاك مع الحرارة. وإذا ما كتبت حرارة، الحساب طبيعي.<br>• الغراء للطبقة الملونة حسب خلطتكم: سطل أليفاتيك لكل 4 أكياس، أو 1.25 غالون Topping للكيس.<br>• تبويب «مساحات» صار مرتب: المحدد، القطع مجمّعة حسب اللون، والألوان مطوية.<br>• زر 🗂 فوق للمشاريع بأي وقت، و✕ جنب كل مشروع لحذفه، و«آخر فتح» جنب كل اسم.<br>• «مراجع من شغل حقيقي» بتبويب «مواد»: المساحة + السماكة + الأكياس الفعلية، والكثافة بتنحسب منها. وانضاف شغل 698.54 sf · ‏0.25 إنش · 32 كيس كأول مرجع.<br>• زر «📏 أضلاع» بتبويب «مساحات»: بتضغط على أي قطعة غير منتظمة، فبينكتب على الرسم طول كل ضلع مستقيم، وكل جزء منحني بطوله ونصف قطره.<br>• التقرير فيه «دراسة الملف»: الملاحظات المكتوبة بالـ PDF (إذا كانت نص)، وملاحظات المقيّس، والأبعاد، والمقاييس، ونقاط بدها انتباه.<br>• النباريش صارت أوضح: «3 كاملين + 43 سم بس من النربيش الرابع».<br>• زر «🟢 نباريش» بتبويب «مساحات»: بتضغط على الدائرة، وبيطلع عليها بالرسم كم نربيش بدك.<br>• النباريش: لما تحدد قطعة (دائرة أو أي شكل) بيطلع محيطها بالمتر وكم نربيش بدك لترسمها على الأرض (3 م افتراضياً وبتغيّره)، ونصف القطر للدوائر.<br>• سماكة مختلفة لكل لون بطلبية المواد (بالإنش أو بالمليمتر)، مثلاً rubber mulch ‏50 مم، وبتنحفظ لهاللون.<br>• طلبية الألوان صارت تلقائية لكل المخطط: كل لون بمساحته الصافية (بعد طرح الدواير والقطع اللي فوقه)، ومع تأكيد إن المجموع بيطابق المساحة الكلية.<br>• ألوان القياسات بتنقرا من الملف نفسه، والاسم اللي بتكتبه للون بينحفظ للمشاريع الجاية.<br>• ألوان القطع صارت تنقرا من الرسمة نفسها، وأسماؤها من مفتاح الألوان المطبوع بالملف. وإذا الاسم مش صح بتعدّله من «ألوان القطع».<br>• الشغل بينحفظ لحاله، و«مشاريعي» بتفتح أي شغل قديم بضغطة.<br>• تراجع وإعادة ↶ ↷.<br>• تقرير (صورة ونص) للمشاركة.<br>• طلبية الأكياس حسب اللون.<br>• تسمية الخطوط والدوائر والزوايا.<br>• ✓ أو ⚠ لما القياس يطابق أو يخالف البُعد المكتوب.<br>• وضع الموقع: أرقام أكبر والشاشة ما بتنطفي.<br>• شريط أبسط: الأدوات الإضافية تحت «المزيد».</p></div>';
+const NEWS='<div class="card"><b>الإصدار '+APP_VER+'</b><p class="mut">• التبويبات مربوطة: علامات كل تبويب بتضل على الرسم بلونها لما تنتقل لتبويب تاني، والإصبع بيلتقط نقاطها (المركز، A وB، الركن، أطراف الخطوط).<br>• الأرقام على الرسم ما عادت تطلع فوق بعضها.<br>• «〰️ إزاحات»: وين A وB بالأرض، من الركن تلقائياً، أو من نقطة مرجع بتختارها (امشي كذا باتجاه الضلع ولفّ 90° وامشي كذا).<br>• «〰️ إزاحات» بتبويب «مساحات»: بتضغط على أي منحني، فبيعطيك خيط بين طرفيه وجدول: كل 50 سم كم سم بتقيس عامودي لتعلّم المنحني بالأرض.<br>• «📍 مركز» بتبويب «مساحات»: بتضغط على الدائرة وعلى نقطتين ثابتتين (زاوية، عامود)، فبيعطيك بُعد المركز عن كل نقطة، وطريقة الخط والزاوية القائمة.<br>• النباريش: صار مكتوب كم بيبقى من النربيش الأخير ليتركّب فوق الأول (مش ينمد)، ونصف القطر لتعلّم الدائرة من المركز.<br>• النباريش: بس للدائرة اللي اخترتها، بدون أي إشي عن الدواير التانية.<br>• النباريش: الرقم للدائرة اللي اخترتها بس. وإذا جواتها دائرة تانية، بتطلع ملاحظة صغيرة بنباريشها لحالها.<br>• «نباريش» و«أضلاع»: كل ضغطة بتعرض القطعة اللي ضغطت عليها بس، والقديمة بتختفي لحالها.<br>• النباريش للدائرة المقطوعة (بسياج أو حافة): القوس لحاله والخط المستقيم لحاله، كل واحد بعدد نباريشه، ومع المجموع.<br>• النباريش: شلت خانة التداخل (النباريش ورا بعض بدون تراكب). المحيط مأخوذ من نص خط الدائرة، يعني نصف القطر المكتوب بالمخطط بالضبط.<br>• النباريش: الحلقة صارت تعطيك الدائرة البرّانية والجوّانية والمجموع، وفي خانة «تداخل عند كل وصلة» إذا بتركبوا أطراف النباريش فوق بعض.<br>• «اختيار قطع»: كل قطعة بتنحسب لحالها. بتضغط على الحلقة الزرقا فبتاخد الأزرق بس، بدون الأحمر اللي جواتها، وما عاد في داعي تطرح بإيدك.<br>• شلت المرجع الغلط (500 sf · 40 كيس)، فصار الحساب من شغلة St Mark بس: 587.06 sf على ½" = 27 كيس.<br>• البرنامج بيسألك قبل ما يضيف أي مرجع، وبينبّهك إذا المرجع بعيد عن الباقي.<br>• الحساب صار بالأكياس بس. شلت الـ totes والرزن، وضل مرجع واحد: الأخضر St Mark ‏698.54 sf · ½" · 32 كيس.<br>• مراجع الـ Totes مع براميل الرزن: OLOMC (3 totes + 4 براميل · 4,200 sf) وSt. Mark (1 توتة + 1.5 برميل · 3,025 sf)، والحساب صار يطلّع براميل الرزن مع الـ totes.<br>• صلّحت مرجع 18/11 على ½" (الكثافة صارت 0.706 كغ/لتر)، والسماكة الافتراضية صارت ½".<br>• تبويب «مواد» صار مرتب: الطلبية، الحساب، المراجع، الإعدادات (مطوية)، السجل.<br>• الـ Totes: مرجع بالتوتات (الأسود OLOMC: 4,200 sf · ½" · 3 totes · 14°C)، والحساب صار يطلّع العدد بالتوتات كمان. وصار فيك تعدّل سماكة أي مرجع من الجدول.<br>• حرارة الجو (اختياري) بحساب الأكياس، وحرارة لكل مرجع. البرنامج بيتعلّم من مراجعك كيف بيتغير الاستهلاك مع الحرارة. وإذا ما كتبت حرارة، الحساب طبيعي.<br>• الغراء للطبقة الملونة حسب خلطتكم: سطل أليفاتيك لكل 4 أكياس، أو 1.25 غالون Topping للكيس.<br>• تبويب «مساحات» صار مرتب: المحدد، القطع مجمّعة حسب اللون، والألوان مطوية.<br>• زر 🗂 فوق للمشاريع بأي وقت، و✕ جنب كل مشروع لحذفه، و«آخر فتح» جنب كل اسم.<br>• «مراجع من شغل حقيقي» بتبويب «مواد»: المساحة + السماكة + الأكياس الفعلية، والكثافة بتنحسب منها. وانضاف شغل 698.54 sf · ‏0.25 إنش · 32 كيس كأول مرجع.<br>• زر «📏 أضلاع» بتبويب «مساحات»: بتضغط على أي قطعة غير منتظمة، فبينكتب على الرسم طول كل ضلع مستقيم، وكل جزء منحني بطوله ونصف قطره.<br>• التقرير فيه «دراسة الملف»: الملاحظات المكتوبة بالـ PDF (إذا كانت نص)، وملاحظات المقيّس، والأبعاد، والمقاييس، ونقاط بدها انتباه.<br>• النباريش صارت أوضح: «3 كاملين + 43 سم بس من النربيش الرابع».<br>• زر «🟢 نباريش» بتبويب «مساحات»: بتضغط على الدائرة، وبيطلع عليها بالرسم كم نربيش بدك.<br>• النباريش: لما تحدد قطعة (دائرة أو أي شكل) بيطلع محيطها بالمتر وكم نربيش بدك لترسمها على الأرض (3 م افتراضياً وبتغيّره)، ونصف القطر للدوائر.<br>• سماكة مختلفة لكل لون بطلبية المواد (بالإنش أو بالمليمتر)، مثلاً rubber mulch ‏50 مم، وبتنحفظ لهاللون.<br>• طلبية الألوان صارت تلقائية لكل المخطط: كل لون بمساحته الصافية (بعد طرح الدواير والقطع اللي فوقه)، ومع تأكيد إن المجموع بيطابق المساحة الكلية.<br>• ألوان القياسات بتنقرا من الملف نفسه، والاسم اللي بتكتبه للون بينحفظ للمشاريع الجاية.<br>• ألوان القطع صارت تنقرا من الرسمة نفسها، وأسماؤها من مفتاح الألوان المطبوع بالملف. وإذا الاسم مش صح بتعدّله من «ألوان القطع».<br>• الشغل بينحفظ لحاله، و«مشاريعي» بتفتح أي شغل قديم بضغطة.<br>• تراجع وإعادة ↶ ↷.<br>• تقرير (صورة ونص) للمشاركة.<br>• طلبية الأكياس حسب اللون.<br>• تسمية الخطوط والدوائر والزوايا.<br>• ✓ أو ⚠ لما القياس يطابق أو يخالف البُعد المكتوب.<br>• وضع الموقع: أرقام أكبر والشاشة ما بتنطفي.<br>• شريط أبسط: الأدوات الإضافية تحت «المزيد».</p></div>';
 // ---------- field mode / tab bar ----------
 let wakeLk=null;
 async function applyField(){document.body.classList.toggle('field',!!S.field);try{localStorage.setItem('tkField',S.field?'1':'')}catch(e){}
@@ -1770,6 +1793,7 @@ const ACT={
   offRefPick(){A.offRefPick=true;renderPanel();toast('اضغط على النقطة المرجع بالرسم')},
   offRefAuto(){A.offRef=null;A.offRefPick=false;renderAll()},
   ctrReset(){A.ctrP=null;A.ctrRefs=[];renderAll()},
+  allMarks(){S.allMarks=S.allMarks===false;try{localStorage.setItem('tkAllMarks',S.allMarks?'1':'0')}catch(e){}renderFileBar();draw()},
   clrSelP(){S.pieces.forEach(p=>p.sign=0);renderAll()},
   bt(d){M.bt=d.v;saveBind();renderPanel();matsCalc()},
   logDel(d){S.log.splice(+d.i,1);saveLog();renderPanel();matsCalc()},
